@@ -25,9 +25,8 @@ def run_tail_task():
     except Exception as e:
         print(f"交易日历检查跳过: {e}")
 
-    # 2. 执行实时行情策略过滤
-    print("⚡ 正在通过腾讯实时行情通道获取盘中实时量价比...")
-    df_res, stats = screener.screen_stocks_realtime = screener.screen_realtime_stocks(
+    # 2. 执行带反画线/反诱多验证的实时选股
+    df_res, stats = screener.screen_realtime_stocks(
         min_cap_billion=50.0,
         max_cap_billion=500.0,
         pct_min=3.0,
@@ -38,33 +37,33 @@ def run_tail_task():
         require_hist_zt=True
     )
 
-    print(f"📊 实时过滤漏斗: 主板={stats['total_main_board']} | 市值={stats['pass_market_cap']} | 换手={stats['pass_turnover']} | 量比={stats['pass_volume_ratio']} | 涨幅={stats['pass_pct']} | 最终命中={stats['pass_hist_zt']}")
+    print(f"📊 选股漏斗: 主板={stats['total_main_board']} | 涨幅={stats['pass_pct']} | 历史涨停={stats['pass_hist_zt']} | 均线真强势={stats['pass_vwap_anti_fake']}")
+    print(f"🌡️ 环境状态: {stats['market_status']}")
 
-    # 3. 入库保存
+    # 3. 持久化存储
     if df_res is not None and not df_res.empty:
         save_screen_results(today_str, df_res)
-        print(f"🎉 成功筛选出 {len(df_res)} 只实时标的，已持久化写入本地 stock_history.db 数据库！")
-    else:
-        print(f"⚠️ 今日 14:30 无符合尾盘买入形态的标的。")
+        print(f"🎉 成功筛选出 {len(df_res)} 只通过反画线验证的强势标的！")
 
-    # 4. 企业微信推送
+    # 4. 企业微信通知
     if DEFAULT_WEBHOOK:
         notifier = WeComNotifier(DEFAULT_WEBHOOK)
         if df_res is None or df_res.empty:
-            content = f"> **时间**：{today_str} {time_str}\n> **选股结果**：14:30 暂无符合尾盘形态标的，严格保持【空仓】纪律。"
+            content = f"> **时间**：{today_str} {time_str}\n> **环境**：{stats['market_status']}\n> **选股结果**：暂无符合真强势形态标的，严格执行【空仓】纪律。"
         else:
             lines = [
-                f"### ⚡ 14:30 尾盘战法精选标的",
+                f"### 🛡️ 14:30 尾盘博弈【防诱多增强版】精选",
                 f"> **选股时间**：`{today_str} {time_str}`",
-                f"> **命中数量**：`{len(df_res)}` 只",
-                f"> **操作纪律**：确认分时均线上方、偏离度<=0.8%分批介入，次日早盘冲高无条件清仓！\n"
+                f"> **市场环境**：`{stats['market_status']}`",
+                f"> **精选数量**：`{len(df_res)}` 只（已过滤尾盘突击画线与破位股）",
+                f"> **核心纪律**：次日早盘冲高无条件止盈清仓；若不及预期低开-2%坚决止损！\n"
             ]
             for _, row in df_res.iterrows():
-                lines.append(f"- **{row['股票名称']}** (`{row['股票代码']}`) | 现价: `¥{row['最新价']}` | 涨幅: `+{row['涨跌幅(%)']}%` | 换手: `{row['换手率(%)']}%` | 量比: `{row['量比']}` | 市值: `{row['总市值(亿元)']}亿`")
+                lines.append(f"- **{row['股票名称']}** (`{row['股票代码']}`) | 现价: `¥{row['最新价']}` | 涨幅: `+{row['涨跌幅(%)']}%` | 换手: `{row['换手率(%)']}%` | 量比: `{row['量比']}` | 黄线偏离: `{row['均线偏离(%)']}%`")
             content = "\n".join(lines)
             
-        push_res = notifier.send_markdown("📈 14:30 尾盘博弈实时推荐", content)
-        print(f"🔔 企业微信实时推送状态: {push_res}")
+        push_res = notifier.send_markdown("📈 14:30 尾盘博弈精选推荐", content)
+        print(f"🔔 企业微信推送结果: {push_res}")
 
 if __name__ == "__main__":
     run_tail_task()
